@@ -35,8 +35,19 @@ li:first-child{border-top:0}
 .subtext{color:#5a6b7e;font-size:14px}
 .price{font-weight:800;white-space:nowrap}
 .total li{font-size:19px;font-weight:800}
+details.person{border-top:1px solid #e1e9f1;padding:4px 0}
+details.person:first-child{border-top:0}
+details.person summary{list-style:none;cursor:pointer;padding:12px 0;display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:19px;font-weight:800}
+details.person summary::-webkit-details-marker{display:none}
+details.person summary .arrow{font-size:14px;color:#44566b;font-weight:700;white-space:nowrap}
+details.person ul{margin:0 0 10px 4px}
+details.person li{font-size:16px;font-weight:400;padding:8px 0}
 .empty{color:#5a6b7e;margin:8px 0 0}
 .note{font-size:14px;color:#5a6b7e}
+.summary-box{background:#e7edf4;border-radius:10px;padding:14px;margin-top:14px;font-size:16px}
+.summary-box .line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+.summary-box .surplus{font-weight:800;font-size:18px;border-top:1px solid #cbd7e4;margin-top:6px;padding-top:10px}
+.summary-box p{margin:10px 0 0;color:#44566b;font-size:14px}
 @media(max-width:480px){.eaters{grid-template-columns:1fr}}
 </style>
 </head>
@@ -78,9 +89,10 @@ li:first-child{border-top:0}
 
 <section>
 <h2>4. 各自の合計</h2>
-<ul id="totals" class="total"></ul>
+<p class="note">各自の合計は、1,000円単位で切り上げて表示します。</p>
+<div id="totals"></div>
 <p id="totalsEmpty" class="empty">参加者を追加すると、ここに合計が出ます。</p>
-<p id="grand" class="note"></p>
+<div id="grand"></div>
 </section>
 </main>
 <script>
@@ -89,6 +101,7 @@ let state={people:[],fixedFee:0,orders:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.people))state=s;}catch(e){}
 const $=id=>document.getElementById(id);
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
+const ceil1000=n=>n<=0?0:Math.ceil(n/1000)*1000;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function render(){
@@ -106,11 +119,38 @@ function render(){
   $("ordersEmpty").style.display=state.orders.length?"none":"";
   const totals=state.people.map(()=>Number(state.fixedFee)||0);
   state.orders.forEach(o=>{if(o.eaters.length)o.eaters.forEach(i=>{if(totals[i]!=null)totals[i]+=o.price/o.eaters.length;});});
-  $("totals").innerHTML=state.people.map((p,i)=>'<li><span>'+esc(p)+'</span><span>'+yen(totals[i])+'</span></li>').join("");
+  $("totals").innerHTML=state.people.map((p,i)=>{
+    const rows=[];
+    if(Number(state.fixedFee)>0)rows.push('<li><span>固定料金</span><span class="price">'+yen(Number(state.fixedFee))+'</span></li>');
+    state.orders.forEach(o=>{
+      if(o.eaters.includes(i)){
+        const share=o.price/o.eaters.length;
+        const note=o.eaters.length>1?'（'+o.eaters.length+'人で割り勘）':'（1人分）';
+        rows.push('<li><span>'+esc(o.name)+'<span class="subtext">'+note+'</span></span><span class="price">'+yen(share)+'</span></li>');
+      }
+    });
+    if(!rows.length)rows.push('<li><span class="subtext">まだ注文がありません</span><span class="price">'+yen(0)+'</span></li>');
+    rows.push('<li><span>実費の合計</span><span class="price">'+yen(totals[i])+'</span></li>');
+    rows.push('<li><span><strong>お支払い（切り上げ）</strong></span><span class="price">'+yen(ceil1000(totals[i]))+'</span></li>');
+    return '<details class="person"><summary><span>'+esc(p)+'</span><span>'+yen(ceil1000(totals[i]))+' <span class="arrow">▼ 押すと開きます</span></span></summary><ul>'+rows.join("")+'</ul></details>';
+  }).join("");
+  document.querySelectorAll("details.person").forEach(d=>d.addEventListener("toggle",()=>{
+    const a=d.querySelector(".arrow");if(a)a.textContent=d.open?"▲ 押すと閉じます":"▼ 押すと開きます";
+  }));
   $("totalsEmpty").style.display=state.people.length?"none":"";
   const orderSum=state.orders.reduce((a,o)=>a+o.price,0);
   const grand=(Number(state.fixedFee)||0)*state.people.length+orderSum;
-  $("grand").textContent=state.people.length?("全体の合計："+yen(grand)+"（固定料金 "+yen((Number(state.fixedFee)||0)*state.people.length)+" ＋ 注文 "+yen(orderSum)+"）"):"";
+  const roundedGrand=totals.reduce((a,t)=>a+ceil1000(t),0);
+  const surplus=roundedGrand-grand;
+  $("grand").innerHTML=state.people.length?(
+    '<div class="summary-box">'
+    +'<div class="line"><span>実費の合計</span><span class="price">'+yen(grand)+'</span></div>'
+    +'<div class="subtext">固定料金 '+yen((Number(state.fixedFee)||0)*state.people.length)+' ＋ 注文 '+yen(orderSum)+'</div>'
+    +'<div class="line"><span>切り上げ後の合計</span><span class="price">'+yen(roundedGrand)+'</span></div>'
+    +'<div class="line surplus"><span>余った金額</span><span class="price">'+yen(surplus)+'</span></div>'
+    +'<p>余ったお金は、次回の会の費用とさせていただきます。</p>'
+    +'</div>'
+  ):"";
   document.querySelectorAll("[data-del-person]").forEach(b=>b.onclick=()=>{
     const i=Number(b.dataset.delPerson);
     if(!confirm(state.people[i]+"さんを削除しますか？"))return;

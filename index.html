@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>割り勘アプリ</title>
+<meta name="description" content="注文ごとに食べる人を選んで割り勘できるアプリです。">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:#eef2f6;color:#1f3a5f;line-height:1.6}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:28px;margin:8px 0 4px}
+.lead{margin:0 0 20px;color:#44566b}
+section{background:#fff;border:1px solid #d7e0ea;border-radius:14px;padding:18px;margin:0 0 16px}
+h2{font-size:20px;margin:0 0 12px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input[type=text],input[type=number]{width:100%;font-size:18px;padding:12px;border:1px solid #9fb0c2;border-radius:10px;background:#fff;color:#1f3a5f}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+button{font-size:17px;font-weight:700;padding:13px 16px;border:0;border-radius:10px;background:#1f3a5f;color:#fff;cursor:pointer;width:100%;margin-top:14px}
+button:active{opacity:.85}
+button.sub{background:#e7edf4;color:#1f3a5f}
+button.danger{background:#fff;color:#b3261e;border:2px solid #b3261e}
+button.small{width:auto;margin:0;padding:6px 12px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:#e7edf4;border-radius:999px;padding:8px 8px 8px 14px;font-weight:700}
+.chip button{width:auto;margin:0;padding:2px 10px;font-size:14px;border-radius:999px;background:#fff;color:#b3261e}
+.eaters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.eater{display:flex;align-items:center;gap:10px;border:1px solid #cbd7e4;border-radius:10px;padding:12px;font-size:17px;font-weight:700;cursor:pointer}
+.eater input{width:24px;height:24px;accent-color:#1f3a5f}
+.eater.on{background:#e7edf4;border-color:#1f3a5f}
+ul{list-style:none;margin:12px 0 0;padding:0}
+li{border-top:1px solid #e1e9f1;padding:12px 0;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+li:first-child{border-top:0}
+.subtext{color:#5a6b7e;font-size:14px}
+.price{font-weight:800;white-space:nowrap}
+.total li{font-size:19px;font-weight:800}
+.empty{color:#5a6b7e;margin:8px 0 0}
+.note{font-size:14px;color:#5a6b7e}
+@media(max-width:480px){.eaters{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>割り勘アプリ</h1>
+<p class="lead">注文ごとに、食べる人を選んでください。<br>各自の合計金額が下に出ます。</p>
+
+<section>
+<h2>1. 参加者</h2>
+<label for="personName">お名前</label>
+<input id="personName" type="text" placeholder="例：増渕" autocomplete="off">
+<button id="addPerson" type="button">参加者を追加する</button>
+<div id="people" class="chips"></div>
+<p id="peopleEmpty" class="empty">まだ参加者がいません。</p>
+</section>
+
+<section>
+<h2>2. 固定料金</h2>
+<label for="fixedFee">1人あたりの固定料金（円）</label>
+<input id="fixedFee" type="number" min="0" step="1" inputmode="numeric" value="0">
+<p class="note">コース料金など、全員が同じ金額を払う分です。無ければ0のままです。</p>
+</section>
+
+<section>
+<h2>3. 注文</h2>
+<label for="itemName">品目の名前</label>
+<input id="itemName" type="text" placeholder="例：「へしこ」盛り合わせ" autocomplete="off">
+<label for="itemPrice">金額（円）</label>
+<input id="itemPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="例：2000">
+<label>食べる人（飲む人）を選んでください</label>
+<div id="eaters" class="eaters"></div>
+<p id="eatersEmpty" class="empty">先に参加者を追加してください。</p>
+<button id="addOrder" type="button">注文を追加する</button>
+<ul id="orders"></ul>
+<p id="ordersEmpty" class="empty">まだ注文がありません。</p>
+<button id="resetOrders" class="danger" type="button">注文をリセットする</button>
+</section>
+
+<section>
+<h2>4. 各自の合計</h2>
+<ul id="totals" class="total"></ul>
+<p id="totalsEmpty" class="empty">参加者を追加すると、ここに合計が出ます。</p>
+<p id="grand" class="note"></p>
+</section>
+</main>
+<script>
+const KEY="warikan-v1";
+let state={people:[],fixedFee:0,orders:[]};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.people))state=s;}catch(e){}
+const $=id=>document.getElementById(id);
+const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function render(){
+  $("fixedFee").value=state.fixedFee||0;
+  $("people").innerHTML=state.people.map((p,i)=>'<span class="chip">'+esc(p)+'<button type="button" data-del-person="'+i+'" aria-label="'+esc(p)+'を削除">×</button></span>').join("");
+  $("peopleEmpty").style.display=state.people.length?"none":"";
+  $("eaters").innerHTML=state.people.map((p,i)=>'<label class="eater"><input type="checkbox" value="'+i+'">'+esc(p)+'</label>').join("");
+  $("eatersEmpty").style.display=state.people.length?"none":"";
+  document.querySelectorAll(".eater input").forEach(cb=>cb.addEventListener("change",()=>cb.closest(".eater").classList.toggle("on",cb.checked)));
+  $("orders").innerHTML=state.orders.map((o,i)=>{
+    const names=o.eaters.map(x=>state.people[x]).filter(Boolean).join("、");
+    const each=o.eaters.length?o.price/o.eaters.length:0;
+    return '<li><div><strong>'+esc(o.name)+'</strong><div class="subtext">'+esc(names)+'（1人 '+yen(each)+'）</div></div><div class="price">'+yen(o.price)+'<br><button type="button" class="small sub" data-del-order="'+i+'">削除</button></div></li>';
+  }).join("");
+  $("ordersEmpty").style.display=state.orders.length?"none":"";
+  const totals=state.people.map(()=>Number(state.fixedFee)||0);
+  state.orders.forEach(o=>{if(o.eaters.length)o.eaters.forEach(i=>{if(totals[i]!=null)totals[i]+=o.price/o.eaters.length;});});
+  $("totals").innerHTML=state.people.map((p,i)=>'<li><span>'+esc(p)+'</span><span>'+yen(totals[i])+'</span></li>').join("");
+  $("totalsEmpty").style.display=state.people.length?"none":"";
+  const orderSum=state.orders.reduce((a,o)=>a+o.price,0);
+  const grand=(Number(state.fixedFee)||0)*state.people.length+orderSum;
+  $("grand").textContent=state.people.length?("全体の合計："+yen(grand)+"（固定料金 "+yen((Number(state.fixedFee)||0)*state.people.length)+" ＋ 注文 "+yen(orderSum)+"）"):"";
+  document.querySelectorAll("[data-del-person]").forEach(b=>b.onclick=()=>{
+    const i=Number(b.dataset.delPerson);
+    if(!confirm(state.people[i]+"さんを削除しますか？"))return;
+    state.people.splice(i,1);
+    state.orders=state.orders.map(o=>({...o,eaters:o.eaters.filter(x=>x!==i).map(x=>x>i?x-1:x)})).filter(o=>o.eaters.length);
+    save();render();
+  });
+  document.querySelectorAll("[data-del-order]").forEach(b=>b.onclick=()=>{
+    state.orders.splice(Number(b.dataset.delOrder),1);save();render();
+  });
+}
+$("addPerson").onclick=()=>{
+  const name=$("personName").value.trim();
+  if(!name){alert("お名前を入れてください。");return;}
+  if(state.people.includes(name)){alert("同じ名前の方がいます。");return;}
+  state.people.push(name);$("personName").value="";save();render();$("personName").focus();
+};
+$("personName").addEventListener("keydown",e=>{if(e.key==="Enter")$("addPerson").click();});
+$("fixedFee").addEventListener("input",()=>{state.fixedFee=Math.max(0,Number($("fixedFee").value)||0);save();renderTotalsOnly();});
+function renderTotalsOnly(){const v=$("fixedFee").value;render();$("fixedFee").value=v;$("fixedFee").focus();}
+$("addOrder").onclick=()=>{
+  const name=$("itemName").value.trim();
+  const price=Number($("itemPrice").value);
+  const eaters=[...document.querySelectorAll(".eater input:checked")].map(cb=>Number(cb.value));
+  if(!name){alert("品目の名前を入れてください。");return;}
+  if(!price||price<=0){alert("金額を入れてください。");return;}
+  if(!eaters.length){alert("食べる人を選んでください。");return;}
+  state.orders.push({name,price,eaters});
+  $("itemName").value="";$("itemPrice").value="";save();render();
+};
+$("resetOrders").onclick=()=>{
+  if(!state.orders.length)return;
+  if(!confirm("注文を全部消しますか？\n参加者と固定料金は残ります。"))return;
+  state.orders=[];save();render();
+};
+render();
+</script>
+</body>
+</html>
